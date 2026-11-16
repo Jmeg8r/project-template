@@ -105,10 +105,10 @@ jobs:
       # base the scripts are there by construction.
       - name: Materialize the gate scripts from the protected base
         run: |
-          git fetch origin main --quiet
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main --quiet
           mkdir -p "$RUNNER_TEMP/gate"
-          for f in $(git show origin/main:bin/review-pr.sh | sed -n 's/^# GATE-KIT: //p' | grep '[^[:space:]]' || echo GATE-KIT-MANIFEST-MISSING); do
-            git show "origin/main:bin/$f" > "$RUNNER_TEMP/gate/$f" \
+          for f in $(git show refs/remotes/origin/main:bin/review-pr.sh | sed -n 's/^# GATE-KIT: //p' | grep '[^[:space:]]' || echo GATE-KIT-MANIFEST-MISSING); do
+            git show "refs/remotes/origin/main:bin/$f" > "$RUNNER_TEMP/gate/$f" \
               || { echo "::error::bin/$f absent on protected base — refusing to run an unpinned gate"; exit 1; }
             chmod +x "$RUNNER_TEMP/gate/$f"
           done
@@ -139,5 +139,5 @@ jobs:
         run: |
           # Force-update the local base ref and FAIL CLOSED if the fetch fails, so a
           # stale main on a reused runner cannot supply obsolete standards.
-          git fetch origin "+${BASE_REF}:${BASE_REF}"
+          git fetch --no-tags origin "+refs/heads/${BASE_REF}:refs/heads/${BASE_REF}"
           bash "$RUNNER_TEMP/gate/review-pr.sh" --pr "$PR_NUMBER" --base "$BASE_REF"
