@@ -15,6 +15,9 @@
 # The zero-findings sentence is coverage-aware, and the coverage note renders on every
 # verdict, reporting the two ratios as given and deriving nothing. It is a blockquote, so
 # forge-pr's FINDING_RE never counts it. Why: sovereign-forge docs/review-pr-rationale.md#coverage-note.
+# Model text on one line, with no backtick, so it can neither start a "### " finding header
+# that forge-pr would count nor close the code span it is shown in.
+def flat: tostring | gsub("[\r\n\u2028\u2029]+"; " ") | gsub("`"; "");
   "## 🤖 Local AI review — **" + (.verdict|ascii_upcase) + "**\n\n" +
   "`" + $sha + "` · model `" + .model + "` · " +
   (.files_examined|tostring) + "/" + (.files_supplied_total|tostring) + " supplied file(s) examined" +
@@ -227,6 +230,21 @@
      "**" + .file + (if .line then ":" + (.line|tostring) else "" end) + "** — " + .summary + "\n\n" +
      .why + "\n") | join("\n"))) end) +
   ($um|if .=="" then . else .+"\n" end)+
+  # The fresh-conversation standards check (docs/changes/2026-11-29-standards-fresh-check):
+  # one line when it did not run, so a pass it never checked cannot read like one it did,
+  # and the violations it named that were not counted because the quote is not in the diff.
+  (if (.standards_fresh_check_problem|type) == "string" then
+     "\n> ⚠️ Independent standards check did not run: " +
+     (.standards_fresh_check_problem|flat) + "\n"
+   else "" end) +
+  (if (.standards_fresh_unanchored|type) == "array" and (.standards_fresh_unanchored|length) > 0 then
+     "\n> ℹ️ " + (.standards_fresh_unanchored|length|tostring) +
+     " standards violation(s) named by the fresh check and not counted\n" +
+     (.standards_fresh_unanchored | map(
+        "> - standard " + (.standard|flat) + " in `" + (.file|flat) + "`: ``" +
+        (.quote|flat) + "``" + (if (.why|type) == "string" then " (" + (.why|flat) + ")" else "" end) +
+        "\n") | join(""))
+   else "" end) +
   (if (.files_examined < .files_supplied_total)
       or (.files_examined_changed < $changed) then
      "\n> ⚠ **Reduced coverage** — read " + (.files_examined|tostring) + " of " +

@@ -78,7 +78,31 @@ require_count() {
 # for the whole life of the request, which for the broker call is up to 3600s. This
 # comment used to describe an intention the code did not implement: both tokens were
 # interpolated straight into curl's argument list (Codex [P2]).
-FT="${FORGE_TOKEN:-$(cat "$HOME/.config/sovereign-forge/token" 2>/dev/null || true)}"
+# The forge token is resolved only when the review will be posted: --no-post needs
+# nothing but the broker, so it reads no forge token file. The local fallback is
+# claude-bot's bot-token, never the fleet token beside it: that one writes to every repo
+# and belongs to the monitors (codeowners-rollout R1). A bot-token that is a link to the
+# fleet token is refused before it is opened: -ef compares the two files' identity and
+# reads neither. A token holds no whitespace, so all of it is dropped: a CRLF or padded
+# file still works. An empty FORGE_TOKEN counts as unset and falls back to bot-token; a
+# FORGE_TOKEN of only whitespace, or a missing, empty or blank bot-token, is no token,
+# which the check below refuses before the broker call.
+# This step reads HOME only for that fallback, so with FORGE_TOKEN set it needs none.
+# (The broker credential below still falls back to broker.env under HOME unless
+# BROKER_TOKEN is set.)
+FT=""
+if [ "$POST" -eq 1 ]; then
+  FT="${FORGE_TOKEN:-}"
+  if [ -z "$FT" ]; then
+    [ -n "${HOME:-}" ] || die "no forge token — FORGE_TOKEN is unset, and so is HOME, where bot-token would be"
+    _tokdir="$HOME/.config/sovereign-forge"
+    if [ "$_tokdir/bot-token" -ef "$_tokdir/token" ]; then
+      die "bot-token is the fleet token (a link to it) — refusing to send the fleet token; install claude-bot's own token there"
+    fi
+    FT=$(cat "$_tokdir/bot-token" 2>/dev/null || true)
+  fi
+  FT=$(printf '%s' "$FT" | tr -d '[:space:]')
+fi
 BT="${BROKER_TOKEN:-}"
 if [ -z "$BT" ] && [ -r "$HOME/.config/sovereign-forge/broker.env" ]; then
   set -a
@@ -92,7 +116,7 @@ fi
 # was never going to use (Codex [P3]). Still checked before the 3600s broker call
 # rather than after it: a review nobody can post is worth failing fast on.
 if [ "$POST" -eq 1 ] && [ -z "$FT" ]; then
-  die "no forge token — needed to post the review comment (pass --no-post to print it instead)"
+  die "no forge token — set FORGE_TOKEN or install ~/.config/sovereign-forge/bot-token; needed to post the review comment (pass --no-post to print it instead)"
 fi
 
 HEAD_SHA=$(git rev-parse HEAD)
@@ -693,7 +717,7 @@ print_review_diagnostics() {
         "standards_followup", "coverage_completion_review",
         "coverage_completion_followup", "coverage_fallback_review",
         "coverage_fallback_followup", "standards_applicability_followup",
-        "standards_verdict_followup"];
+        "standards_verdict_followup", "standards_fresh_check"];
     def results: ["completed", "transport_timeout", "transport_error",
         "http_error", "response_envelope_invalid", "model_output_invalid",
         "budget_exhausted", "internal_error"];
@@ -714,8 +738,8 @@ print_review_diagnostics() {
       and ($d.cache_state as $c | (["hit", "miss", "unknown"] | index($c)) != null)
       and ($d.elapsed_s | bounded_seconds)
       and ($d.admission_wait_s == null or ($d.admission_wait_s | bounded_seconds))
-      # 9 = the broker DIAGNOSTIC_MAX_CALLS: one call per stage listed above.
-      and ($d.calls | type == "array" and length <= 9 and all(.[]; safe_call))
+      # 10 = the broker DIAGNOSTIC_MAX_CALLS: one call per stage listed above.
+      and ($d.calls | type == "array" and length <= 10 and all(.[]; safe_call))
   ' "$V" >/dev/null 2>&1; then
     echo "   broker diagnostics unavailable (request ID: $REQUEST_ID)" >&2
     return
